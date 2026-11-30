@@ -2476,6 +2476,13 @@
           htmlMateriais = `<tr><td colspan="3" style="padding: 6px; text-align: center; color: #999;">Nenhum material de estoque registado.</td></tr>`;
         }
 
+        const totalItens = matUsados.reduce(
+          (acc, m) => acc + (parseFloat(m.valorTotal) || 0),
+          0,
+        );
+        const totalCustosOperacionais = p.total - p.kit - p.liquido;
+        const totalMaoDeObraETaxas = totalCustosOperacionais - totalItens;
+
         const moeda = (valor) =>
           "R$ " +
           parseFloat(valor || 0).toLocaleString("pt-BR", {
@@ -2526,8 +2533,9 @@
                   <div class="box highlight">
                     <div class="box-title">Resultado Líquido</div>
                     <div class="row"><span>Valor do Kit:</span> <strong>- ${moeda(p.kit)}</strong></div>
-                    <div class="row"><span>Total Custos Operacionais:</span> <strong>- ${moeda(p.total - p.kit - p.liquido)}</strong></div>
-                    <div class="row" style="margin-top: 15px;">
+                    <div class="row"><span>Mão de Obra e Taxas:</span> <strong>- ${moeda(totalMaoDeObraETaxas)}</strong></div>
+                    <div class="row"><span>Itens (Almoxarifado):</span> <strong>- ${moeda(p.outros - totalItens)}</strong></div>
+                    <div class="row" style="margin-top: 15px; border-top: 1px dashed #a7f3d0; padding-top: 8px;">
                       <span>Lucro Líquido Real:</span>
                       <div style="text-align: right;">
                         <strong class="lucro-valor">${moeda(p.liquido)}</strong>
