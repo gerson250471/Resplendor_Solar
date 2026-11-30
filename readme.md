@@ -1,112 +1,94 @@
-# ☀️ MAJB CRM - Resplendor Solar
+# ☀️ MAJB CRM — Resplendor Solar
 
-![Status](https://img.shields.io/badge/Status-Produção-success)
-![Versão](https://img.shields.io/badge/Version-1.16.01_Modular-blue)
-![Stack](https://img.shields.io/badge/Stack-Google_Apps_Script_%7C_JS_%7C_Tailwind-orange)
+Sistema modular de gestão centralizada, controle financeiro, almoxarifado e execução de obras desenvolvido sob medida para a **Resplendor Solar**.
 
-Sistema corporativo de gestão (CRM) e portal financeiro desenvolvido sob medida para a operação da **Resplendor Solar**. Construído sob uma arquitetura **Single Page Application (SPA)** serverless, o sistema centraliza as vendas, automatiza a precificação e oferece gestão financeira detalhada com alta performance e segurança.
+## 🏗️ Arquitetura e Tecnologias
 
----
+* **Backend:** Google Apps Script (`backend/main.js`)
+* **Frontend:** HTML5 modularizado (`include()`), Tailwind CSS (CDN), Lucide Icons e Google Charts
+* **Banco de Dados:** Google Sheets (com separação automática entre planilhas de **Homologação** e **Produção** via `getConfig()`)
+* **Armazenamento de Arquivos:** Google Drive (anexos do Kanban)
+* **Qualidade & CI/CD:** GitHub Actions, Clasp e ESLint (`yarn lint` com Node/Yarn gerenciados via Volta)
 
-## 🚀 Módulos e Funcionalidades
+## 🚀 Módulos e Funcionalidades Implementadas
 
-O sistema foi desenhado de forma modular para eliminar gargalos operacionais e blindar as regras de negócio da empresa:
+### 1. Segurança e Controle de Acessos (RBAC)
 
-- **📊 Dashboard Analítico:** Visão geral de recebíveis, parcelas em atraso e fluxo de caixa renderizados em tempo real via Google Charts.
-- **🧮 Simulador de Preços Inteligente:** Motor matemático que calcula margens de lucro, comissões, fretes e taxas de maquininha dinamicamente, sugerindo o preço ideal de venda.
-- **💰 Gestão Financeira e Baixas:** Controle de parcelamentos, identificação automática de status (Urgente/Em Atraso) e suporte a baixas parciais com recálculo automático de saldo devedor.
-- **📄 Relatórios Profissionais:** Geração nativa de relatórios em PDF diretamente pelo navegador, com filtros de período (Data Inicial/Final) e totalizadores contábeis.
-- **🔐 Segurança e Controle de Acesso:** Autenticação criptografada (Hashing SHA-256), troca obrigatória de senha no primeiro acesso e controle hierárquico estrito (Administrador vs. Colaborador).
+* Autenticação com hash **SHA-256 + Salt** por usuário.
+* Fluxo obrigatório de troca de senha no primeiro acesso e recuperação de acesso via e-mail com senha provisória.
+* **Controle de Acessos Granular (Escudo Amarelo):** Permissão individual por colaborador configurada em JSON no banco de dados, controlando:
+  * **Telas liberadas:** Dashboard, Clientes, Vendas, Execução de Obra, Financeiro, Baixas, Estoque, Relatórios e Simulador.
+  * **Quadros Kanban:** Comercial (Pré-Venda) e Instalação / Obras.
+  * **Privilégios Especiais:** Editar registros, Excluir registros e Visualizar Lucro Líquido.
+* Redirecionamento inteligente no login conforme o perfil e travas de rota em todas as telas.
 
----
+### 2. Execução de Obra (Custos Blindados)
 
-## 🛠️ Stack Tecnológica e Arquitetura
+* Tela dedicada (`execucao.html`) para lançamento exclusivo de custos operacionais: **Equipe e Dias de Obra**, **Engenharia**, **Distância (KM) / Frete** e **Materiais de Almoxarifado**.
+* **Sigilo Financeiro:** Rotas exclusivas no servidor (`obterProjetosParaExecucao` e `salvarCustosExecucao`) que nunca trafegam valor de contrato, kit, impostos, comissão ou lucro para o navegador.
+* Recálculo automático do **Saldo Líquido** diretamente no servidor e integração com a baixa inteligente de estoque.
 
-O projeto adota uma arquitetura moderna separando completamente a Interface (Frontend) do Motor de Banco de Dados (Backend), comunicando-se via API.
+### 3. Gestão de Vendas e Relatório de Fecho de Obra
 
-**Frontend (Hospedado via Hostinger)**
+* Cadastro e edição completa de projetos/vendas com cálculo automático de metragem de placas ($m^2$), impostos, comissões, taxas de maquininha (6x, 12x, 18x e 21x) e margem de lucro real.
+* Congelamento histórico de diárias da equipe e valor de frete por obra.
+* **Demonstrativo de Fecho de Obra (PDF):** Relatório detalhado com desmembramento do Resultado Líquido em:
+  * Valor do Kit
+  * Mão de Obra e Taxas
+  * Itens (Almoxarifado)
+  * Lucro Líquido Real e Margem (%)
 
-- HTML5 / JavaScript (Vanilla)
-- [Tailwind CSS](https://tailwindcss.com/) (Estilização utilitária e responsiva)
-- [Lucide Icons](https://lucide.dev/) (Iconografia leve)
+### 4. Financeiro, Baixas e Estorno
 
-**Backend & Banco de Dados (Serverless Google)**
+* Lançamento de vendas parceladas com arredondamento bancário e geração automática de vencimentos.
+* **Tela de Baixas (`pagamentos.html`):** Filtros por texto e status (`EM ABERTO`, `URGENTE`, `EM ATRASO` e `PAGO`), com soma dinâmica do total filtrado.
+* **Baixa Integral e Parcial:** Na baixa parcial, o sistema liquida o valor recebido e gera automaticamente uma nova parcela com o saldo restante para o mês seguinte.
+* **Estorno de Baixa (Exclusivo para Gestores):** Permite localizar parcelas liquidadas no filtro `PAGO (Estornar)`, reabrir a parcela com recálculo automático de status/atraso e recompor o saldo devedor na aba `Vendas`.
 
-- **Google Apps Script (GAS):** API e motor de regras de negócio.
-- **Google Sheets:** Banco de dados relacional (NoSQL) garantindo alta disponibilidade e fácil auditoria.
+### 5. Estoque e Almoxarifado
 
-**DevOps & CI/CD**
+* Catálogo de materiais com alerta visual de estoque mínimo e preenchimento automático de preço unitário nas obras.
+* **Baixa Inteligente de Estoque:** Ao salvar ou editar uma venda/execução, o servidor compara os materiais antigos com os novos e aplica apenas a diferença real no saldo.
+* Lançamento de compras (entrada de mercadorias) com atualização automática de saldo, custo unitário e histórico de notas.
 
-- **GitHub Actions:** Esteira de deploy totalmente automatizada.
-- **Clasp (Google):** Envio automatizado do código backend para o servidor da Google.
-- **FTP Deploy:** Sincronização automática do frontend com a Hostinger a cada novo commit na branch `main`.
+### 6. Clientes, Kanban, Simulador e Relatórios
 
----
+* **Clientes:** Cadastro com geração automática de ID (`CLI-X`), trava contra CPF/CNPJ duplicado e busca rápida.
+* **Dashboard:** Cards de resumo financeiro e gráficos anuais (Recebido vs. A Receber).
+* **Quadro Kanban:** Quadros e colunas dinâmicas com upload e exclusão de anexos integrados ao Google Drive.
+* **Simulador de Preços e Parâmetros:** Gestão centralizada de alíquotas, taxas de cartão, margens e diárias da equipe.
+* **Relatórios Gerenciais (PDF):** DRE Mensal de Vendas, Valores a Receber, Recebidos por Período, Saldo Total e Extrato Financeiro por Cliente.
 
-## ⚙️ Ambientes de Implantação
+## 🛠️ Fluxo de Desenvolvimento e Deploy
 
-Para garantir a estabilidade da operação, o fluxo de desenvolvimento respeita dois ambientes isolados:
+O projeto utiliza duas branches principais com deploy automatizado via GitHub Actions:
 
-1.  **Homologação (Testes):** \* Frontend servido em subdiretório (`/homologacao`).
-    - Backend conectado a uma base de dados espelho.
-    - _Aviso visual persistente na interface (faixa amarela) para prevenir uso acidental pela operação._
-2.  **Produção (Oficial):** \* Frontend servido na raiz do domínio protegido por máscara de iframe.
-    - Conectado à base de dados oficial.
+* **`develop`:** Ambiente de **Homologação** (exibe faixa de alerta e conecta na planilha de testes).
+* **`main`:** Ambiente de **Produção**.
 
----
-
-## 💻 Como Rodar Localmente (Desenvolvimento)
-
-Para programadores que desejem clonar o repositório e utilizar o Visual Studio Code para edição e manutenção do sistema, é necessário configurar a ponte com o Google Apps Script utilizando o Node.js.
-
-### Pré-requisitos
-
-- [Node.js](https://nodejs.org/) instalado.
-- Git instalado.
-- Permissão de edição no Script do Google.
-
-### 1. Instalar e Autenticar o Clasp
-
-Abra o seu terminal e instale a ferramenta de linha de comandos do Google Apps Script globalmente:
+### Comandos Úteis
 
 ```bash
-npm install -g @google/clasp
+# Validar sintaxe e regras de código antes do commit
+yarn lint
+
+# Fluxo padrão para homologação
+git checkout develop
+git add .
+git commit -m "feat: descricao da melhoria"
+git push origin develop
 ```
 
-Faça o login na sua conta Google (abrirá uma janela no navegador):
+## 📅 Marco de Entrega e Garantia
 
-```Bash
-clasp login 2. Clonar o Ambiente
-```
+* **Data do Marco de Entrega:** 30/11/2026
+* **Período de Garantia:** 60 dias corridos (**30/11/2026 a 29/01/2027**), cobrindo ajustes e correções de eventuais falhas nas funcionalidades entregues.
 
-Clone este repositório para a sua máquina local:
-
-```Bash
-git clone <URL_DO_SEU_REPOSITORIO>
-cd resplendor-solar
-```
-
-Associe a sua pasta local ao Script de Homologação da Google:
-
-```Bash
-clasp clone <ID_DO_SEU_SCRIPT_DE_HOMOLOGACAO>
-```
-
-### 3. Sincronizar o Código
-
-Após fazer edições nos seus ficheiros locais (.js ou .html), envie as alterações para o servidor da Google para testar:
-
-```Bash
-clasp push
-```
-
-Para o deploy final de interface, basta fazer um commit e um git push para a branch main, e as Actions encarregar-se-ão de atualizar a Hostinger.
-
-### 👨‍💻 Autoria
+## 👨‍💻 Autoria
 
 Desenvolvido com excelência por MAJB Sistemas.
 
-```
+```text
 "Tudo o que fizerem, façam de todo o coração, como para o Senhor." - Colossenses 3:23
 ```
 
