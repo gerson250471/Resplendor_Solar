@@ -241,7 +241,6 @@ function obterListaParcelas() {
   try {
     const ss = SpreadsheetApp.openById(getSpreadsheetId());
     const abaParcelas = ss.getSheetByName("Parcelas");
-    // Vamos buscar os nomes à aba que tem o cabeçalho 'CLIENTES DEVEDORES' (aba Vendas)
     const abaVendas = ss.getSheetByName("Vendas");
 
     if (!abaParcelas || !abaVendas) {
@@ -254,36 +253,46 @@ function obterListaParcelas() {
     // 1. DICIONÁRIO EXATO (PK -> NOME)
     const mapaClientes = {};
     for (let v = 1; v < dadosVendas.length; v++) {
-      let idVendaPk = String(dadosVendas[v][0]).trim(); // Coluna A: ID Venda
-      let nomeCliente = String(dadosVendas[v][1]).trim(); // Coluna B: CLIENTES DEVEDORES
-
+      let idVendaPk = String(dadosVendas[v][0]).trim();
+      let nomeCliente = String(dadosVendas[v][1]).trim();
       if (idVendaPk !== "") {
-        mapaClientes[idVendaPk] = nomeCliente; // Ex: "2025-001" = "ADAUTO / CARIRE"
+        mapaClientes[idVendaPk] = nomeCliente;
       }
     }
 
+    // 2. MONTA A LISTA (INCLUINDO PAGAS PARA ESTORNO)
     const lista = [];
     for (let i = 1; i < dadosParcelas.length; i++) {
       const status = (dadosParcelas[i][5] || "").toString().toUpperCase().trim();
 
-      if (status !== "" && status !== "PAGO") {
-        let idVendaFk = String(dadosParcelas[i][0]).trim(); // Coluna A: ID Vend
-        let numeroParcela = String(dadosParcelas[i][1]).trim(); // Coluna B: Número (1, 2, 3...)
+      if (status !== "") {
+        let idVendaFk = String(dadosParcelas[i][0]).trim();
+        let numeroParcela = String(dadosParcelas[i][1]).trim();
+        let nomeFinal = mapaClientes[idVendaFk]
+          ? mapaClientes[idVendaFk]
+          : "Não encontrado (" + idVendaFk + ")";
 
-        // Faz a correspondência exata! Se não achar, avisa o ID.
-        let nomeFinal = mapaClientes[idVendaFk] ? mapaClientes[idVendaFk] : "Não encontrado (" + idVendaFk + ")";
+        const pgtoRaw = dadosParcelas[i][4];
+        const pagoEm =
+          pgtoRaw instanceof Date
+            ? Utilities.formatDate(pgtoRaw, "America/Sao_Paulo", "dd/MM/yyyy")
+            : String(pgtoRaw || "");
 
         lista.push({
           linha: i + 1,
           idVenda: idVendaFk,
           cliente: nomeFinal,
-          parcela: numeroParcela, // Guardamos o número da parcela para exibir no HTML!
-          vencimento: new Date(dadosParcelas[i][2]).toLocaleDateString('pt-BR'),
-          valor: (parseFloat(dadosParcelas[i][3]) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }),
-          status: status
+          parcela: numeroParcela,
+          vencimento: new Date(dadosParcelas[i][2]).toLocaleDateString("pt-BR"),
+          valor: (parseFloat(dadosParcelas[i][3]) || 0).toLocaleString("pt-BR", {
+            minimumFractionDigits: 2,
+          }),
+          pagoEm: pagoEm,
+          status: status,
         });
       }
     }
+
     return { sucesso: true, dados: lista };
   } catch (e) {
     return { sucesso: false, mensagem: "Erro no servidor: " + e.message };
@@ -592,6 +601,60 @@ function registrarBaixaParcela(linhaPlanilha, valorPago) {
 
   } catch (e) {
     return { sucesso: false, mensagem: "Erro ao dar baixa: " + e.message };
+  }
+}
+
+// Solicitação para Editar uma Baixa
+
+function estornarBaixaParcela(linhaPlanilha) {
+  try {
+    const ss = SpreadsheetApp.openById(getSpreadsheetId());
+    const abaParcelas = ss.getSheetByName("Parcelas");
+    if (!abaParcelas) {
+      return { sucesso: false, mensagem: "Aba Parcelas não encontrada." };
+    }
+
+    const dadosLinha = abaParcelas.getRange(linhaPlanilha, 1, 1, 6).getValues()[0];
+    const idVenda = dadosLinha[0];
+    const valorEstornado = parseFloat(dadosLinha[3]) || 0;
+    const statusAtual = String(dadosLinha[5] || "").toUpperCase().trim();
+
+    if (statusAtual !== "PAGO") {
+      return { sucesso: false, mensagem: "Esta parcela não está marcada como PAGO." };
+    }
+
+    // 1. Limpa a data de pagamento (Coluna E) e reabre o status (Coluna F)
+    abaParcelas.getRange(linhaPlanilha, 5).setValue("");
+    abaParcelas.getRange(linhaPlanilha, 6).setValue("EM ABERTO");
+
+    // Recalcula se a parcela já está URGENTE ou EM ATRASO
+    atualizarStatusParcelas();
+
+    // 2. Recompõe o Saldo Devedor na aba Vendas
+    const abaVendas = ss.getSheetByName("Vendas");
+    if (abaVendas) {
+      const dadosVendas = abaVendas.getDataRange().getValues();
+      const idProcurado = String(idVenda).trim().toUpperCase();
+
+      for (let v = 1; v < dadosVendas.length; v++) {
+        const idNaPlanilha = String(dadosVendas[v][0]).trim().toUpperCase();
+        if (idNaPlanilha === idProcurado) {
+          const saldoAtual = parseFloat(dadosVendas[v][5]) || 0;
+          const novoSaldo = Math.round((saldoAtual + valorEstornado) * 100) / 100;
+
+          abaVendas.getRange(v + 1, 6).setValue(novoSaldo);
+          abaVendas.getRange(v + 1, 7).setValue("EM ABERTO");
+          break;
+        }
+      }
+    }
+
+    return {
+      sucesso: true,
+      mensagem: "Baixa estornada! Parcela reaberta e saldo devedor atualizado.",
+    };
+  } catch (e) {
+    return { sucesso: false, mensagem: "Erro ao estornar: " + e.message };
   }
 }
 
@@ -1905,5 +1968,147 @@ function obterHistoricoCompras() {
   }
 }
 
+/**
+ * ============================================================================
+ * MÓDULO DE EXECUÇÃO DE OBRA (CUSTOS BLINDADOS - SEM DADOS FINANCEIROS)
+ * ============================================================================
+ */
 
-// 26-11-17 1204 Quadro de Permissão Granular
+function obterProjetosParaExecucao() {
+  try {
+    const ss = SpreadsheetApp.openById(getSpreadsheetId());
+    const aba = ss.getSheetByName("Projetos");
+    if (!aba) return { sucesso: false, mensagem: "Aba Projetos não encontrada." };
+
+    const dados = aba.getDataRange().getValues();
+    dados.shift(); // Remove cabeçalho
+
+    const lista = dados.map((r, index) => {
+      let dataBR = "---";
+      if (r[0]) {
+        let d = new Date(r[0]);
+        if (!isNaN(d.getTime())) {
+          d.setMinutes(d.getMinutes() + d.getTimezoneOffset());
+          dataBR = d.toLocaleDateString("pt-BR");
+        }
+      }
+
+      // Retorna APENAS dados operacionais (zero informação sensível)
+      return {
+        linha: index + 2,
+        dataBR: dataBR,
+        cliente: r[1] || "",
+        status: r[12] || "AGUARDANDO KIT",
+        engenharia: parseFloat(r[14]) || 0,
+        materiaisJson: r[19] || "[]",
+        equipeJson: r[20] || "{}",
+      };
+    });
+
+    return { sucesso: true, dados: lista.reverse() };
+  } catch (e) {
+    return { sucesso: false, mensagem: e.message };
+  }
+}
+
+function salvarCustosExecucao(obj) {
+  try {
+    const ss = SpreadsheetApp.openById(getSpreadsheetId());
+    const abaProjetos = ss.getSheetByName("Projetos");
+    const abaEstoque = ss.getSheetByName("Estoque");
+
+    if (!abaProjetos || !obj.linha) {
+      return { sucesso: false, mensagem: "Projeto não identificado." };
+    }
+
+    const linhaNum = parseInt(obj.linha, 10);
+    const linhaAtual = abaProjetos.getRange(linhaNum, 1, 1, 21).getValues()[0];
+
+    // Lê os materiais antigos para fazer o ajuste inteligente de estoque
+    let materiaisAntigos = [];
+    if (linhaAtual[19] && linhaAtual[19] !== "[]") {
+      try {
+        materiaisAntigos = JSON.parse(linhaAtual[19]);
+      } catch (e) {
+        materiaisAntigos = [];
+      }
+    }
+
+    // Valores financeiros já gravados no servidor (nunca expostos à tela)
+    const total = parseFloat(linhaAtual[2]) || 0;
+    const kit = parseFloat(linhaAtual[3]) || 0;
+    const impostos = parseFloat(linhaAtual[5]) || 0;
+    const comissao = parseFloat(linhaAtual[7]) || 0;
+    const maquininha = parseFloat(linhaAtual[8]) || 0;
+
+    // Novos custos operacionais vindos da tela de Execução
+    const engenharia = parseFloat(obj.engenharia) || 0;
+    const eletricista = parseFloat(obj.eletricista) || 0;
+    const instalador = parseFloat(obj.instaladorDetalhe) || 0;
+    const pedreiro = parseFloat(obj.pedreiro) || 0;
+    const ajudante = parseFloat(obj.ajudante) || 0;
+    const maoDeObra = eletricista + instalador + pedreiro + ajudante;
+    const outros = parseFloat(obj.outros) || 0; // Materiais + Frete
+
+    // Recalcula o Lucro Líquido com segurança no servidor
+    const novoLiquido =
+      total - kit - engenharia - maoDeObra - outros - impostos - comissao - maquininha;
+
+    // Atualiza apenas as colunas de execução e o lucro recalculado
+    abaProjetos.getRange(linhaNum, 7).setValue(maoDeObra);        // Col G: Mão de Obra
+    abaProjetos.getRange(linhaNum, 10).setValue(novoLiquido);     // Col J: Saldo Líquido
+    abaProjetos.getRange(linhaNum, 14).setValue(outros);          // Col N: Outros (Mat + Frete)
+    abaProjetos.getRange(linhaNum, 15).setValue(engenharia);      // Col O: Engenharia
+    abaProjetos.getRange(linhaNum, 16).setValue(eletricista);     // Col P: Eletricista
+    abaProjetos.getRange(linhaNum, 17).setValue(instalador);      // Col Q: Instalador
+    abaProjetos.getRange(linhaNum, 18).setValue(pedreiro);        // Col R: Pedreiro
+    abaProjetos.getRange(linhaNum, 19).setValue(ajudante);        // Col S: Ajudante
+    abaProjetos.getRange(linhaNum, 20).setValue(obj.materiaisJson || "[]"); // Col T
+    abaProjetos.getRange(linhaNum, 21).setValue(obj.equipeJson || "{}");    // Col U
+
+    // Baixa inteligente de estoque (Antigo vs Novo)
+    if (abaEstoque) {
+      let materiaisNovos = [];
+      if (obj.materiaisJson && obj.materiaisJson !== "[]") {
+        try {
+          materiaisNovos = JSON.parse(obj.materiaisJson);
+        } catch (e) {
+          materiaisNovos = [];
+        }
+      }
+
+      const mapaDiferencas = {};
+      materiaisAntigos.forEach((m) => {
+        const desc = String(m.descricao).toUpperCase().trim();
+        mapaDiferencas[desc] = (mapaDiferencas[desc] || 0) - (parseFloat(m.quantidade) || 0);
+      });
+      materiaisNovos.forEach((m) => {
+        const desc = String(m.descricao).toUpperCase().trim();
+        mapaDiferencas[desc] = (mapaDiferencas[desc] || 0) + (parseFloat(m.quantidade) || 0);
+      });
+
+      const dadosEstoque = abaEstoque.getDataRange().getValues();
+      for (let desc in mapaDiferencas) {
+        const diferenca = mapaDiferencas[desc];
+        if (diferenca !== 0) {
+          for (let i = 1; i < dadosEstoque.length; i++) {
+            const descEstoque = String(dadosEstoque[i][1] || "").toUpperCase().trim();
+            if (descEstoque === desc) {
+              const novoSaldo = (parseFloat(dadosEstoque[i][4]) || 0) - diferenca;
+              abaEstoque.getRange(i + 1, 5).setValue(novoSaldo);
+              dadosEstoque[i][4] = novoSaldo;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    return { sucesso: true, mensagem: "Custos de execução salvos com sucesso!" };
+  } catch (e) {
+    return { sucesso: false, mensagem: "Erro ao salvar execução: " + e.message };
+  }
+}
+
+
+// 26-11-25 1935 Editar uma Baixa
